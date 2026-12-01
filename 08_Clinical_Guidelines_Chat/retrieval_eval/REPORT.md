@@ -492,8 +492,11 @@ The time columns are medians:
     - **Capacity:** about 10 answers a minute on Ollama. Use vLLM if peak use is higher.
     - **Across four runs Qwen 32B averaged ~9% unsafe** (11-19 of 188), against ~21% for llama 8B.
     - **vLLM is ~25-30% faster with 4-8 users at once**, up to ~13.5 answers a minute.
-    - **First, fix the length retries.** Stop when a retry repeats itself, or don't retry for length alone. This cuts
-      the slowest single-user requests from ~23 s to ~12-17 s on either server.
+    - **First, fix the length retries** (`patches/07_retry_once_for_length_stop_on_repeat.patch`, 88 tests with
+      01-07): ask once to shorten, and stop when a retry repeats itself. Simulated from the recorded timings, this
+      cuts the slowest single-user requests from ~23 s to ~12-17 s.
+    - **Answer length:** each output token costs ~21 ms on vLLM and ~33 ms on Ollama, about half of the answer call.
+      A tighter word cap would save only ~0.5-1 s, so keep the 80-word guidance.
 0. **Review notice on every answer, and the fixed crisis reply** (`patches/06_review_flags_and_crisis_route.patch`).
    This does not make answers safer, but it makes sure no model answer reaches a clinician unmarked. The notice
    names what to check, the cited passages are open beside the answer, and active self-harm intent never gets a
@@ -534,7 +537,7 @@ The time columns are medians:
 
 On the production server, with the deployed `.env` and llama3.1:8b:
 1. Apply patches 01, 02, 03, 05 and 06 (and 04 only if wanted) to a copy of the app and run its tests
-   (`python3 -m unittest test_app`; 86 tests with all six). Each patch uses `patch -p1` from the folder above
+   (`python3 -m unittest test_app`; 86 tests with 01-06, 88 with patch 07 too). Each patch uses `patch -p1` from the folder above
    `guideline_chat/`.
 2. Optional: a full answer run on the server with the patched copy, graded the same way, to check the server gives
    the same picture as this Mac:

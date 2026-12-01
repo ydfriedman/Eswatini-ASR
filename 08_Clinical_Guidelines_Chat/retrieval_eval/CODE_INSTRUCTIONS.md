@@ -26,7 +26,8 @@ from its description below, keeping its tests.
 
 Apply each patch from the folder that contains `guideline_chat/`, for example:
 `patch -p1 < 01_out_of_scope_backstop.patch`. Expected test counts on the 26 Nov app: 78 before any patch, 82 with
-patch 06 alone, and 86 with patches 01, 02, 03, 05 and 06.
+patch 06 alone, 86 with patches 01, 02, 03, 05 and 06, and 88 when patch 07 is added. Patch 07 changes the
+same retry loop as patch 03, so apply it after 03.
 
 ### 1. Out-of-scope backstop (`01_out_of_scope_backstop.patch`)
 
@@ -151,7 +152,35 @@ nothing is cited. Also, in `copilot-component.js`, show the "AI is not configure
 
 **Docs:** add the `review` field and the `'fixed'` mode to `EMR_INTEGRATION.md`, so EMR code handles both.
 
-### 6. Optional free setting
+### 6. Retry at most once for length, and stop when a retry repeats itself (`07_retry_once_for_length_stop_on_repeat.patch`)
+
+**Problem:** the answer loop allows 3 attempts. An answer over `MAX_ANSWER_WORDS` (80) is sent back to be shortened
+on every attempt but the last. At temperature 0 a retry often returns exactly the same answer, so the third
+attempt repeats the second, and the long answer is then accepted anyway.
+
+With Qwen 32B on vLLM, 39 of 169 answers were retried, 25 of them with an identical third attempt. That made the
+slowest 10% of single-user requests take ~23 s instead of ~12-17 s, and it wastes GPU time under load.
+
+**Change** (in the attempt loop of `ai_answer`):
+- **Remember the previous attempt.** Keep `previous_blocks`, the JSON of the last attempt's blocks.
+- **A repeat is final.** If an attempt returns exactly the previous blocks, treat it as the final attempt
+  (`final = attempt == 2 or repeated`) and log `[Answer validation] Retry returned the same answer; treating it as
+  the final attempt.` The existing final-attempt rules then apply: drop uncited claim blocks (patch 03), allow a
+  source-talk warning, or raise on any other validation error.
+- **One shortening retry.** Ask for a shorter answer at most once (`length_retried`). If the retry is still long,
+  accept it.
+- Retries for real validation errors (citations, comparisons, source talk) keep their current behaviour, except
+  that they stop when the model repeats itself.
+
+**Tests:**
+- a long answer is asked to shorten once, and a still-long second answer is accepted (3 model calls, not 4);
+- a retry that repeats an answer with an uncited block is treated as final: the uncited block is dropped after 2
+  answer calls, not 3.
+
+**Do not** tighten the 80-word limit to save time. Output length is about half the answer call (~21 ms per token
+on vLLM, ~33 ms on Ollama), but a 60-word cap would save only ~0.5-1 s, and it risks dropping MUST facts.
+
+### 7. Optional free setting
 
 `RETRIEVAL_EXPANSION_HITS=3` gave the same retrieval coverage with less text. Change it only with the server owner's
 agreement.
