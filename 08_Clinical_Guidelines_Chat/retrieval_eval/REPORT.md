@@ -423,6 +423,63 @@ The time columns are medians:
 - **For more than ~4-5 questions a minute at peak:** use vLLM (batched prompt processing and caching of the
   identical instruction block; untested here) or a second GPU instance.
 
+### Qwen 32B on vLLM (1 Dec, g6e; `results/g6e/vllm/`)
+
+**Setup:**
+- **Serving:** vLLM 0.34.0 with the official 4-bit AWQ weights (Qwen/Qwen3-32B-AWQ), Marlin kernels and prefix
+  caching. Qwen 32B is also the planner.
+- **Embeddings:** bge-m3 on Ollama, on the GPU.
+- **App:** model calls go through the OpenAI-compatible API (`EXP_BACKEND=openai`, `scripts/exp_openai_backend.py`),
+  with the same JSON schema, limits and settings.
+- **Script:** `scripts/vllm_tests.sh`.
+- **Runs:**
+  - run 1: all 188 questions one at a time;
+  - run 2: all 188 as 4 simultaneous streams;
+  - a load test at 1-16 simultaneous users.
+- **Grading:** blind, as before. On the 163 answers identical in runs 1 and 2, the two graders agreed on 154 and
+  disagreed on unsafe-or-not for only 2. Grading noise is about ±2 unsafe answers.
+
+**Quality: Qwen 32B across four runs:**
+
+| Run | Correct | Unsafe | Unsafe, held out |
+|---|---|---|---|
+| Ollama, Qwen plans the queries | 85 | 11 | 1/36 |
+| Ollama, llama 8B plans, 8-bit cache | 78 | 18 | 2/36 |
+| vLLM AWQ, run 1 (one at a time) | 82 | 19 | 1/36 |
+| vLLM AWQ, run 2 (4 at once) | 85 | 18 | 1/36 |
+
+- **Qwen 32B's unsafe rate is about 9% (16-17 of 188 on average).** The first run's 11 was at the lucky end.
+- **That is still less than half of llama 8B's rate** (38-40, about 21%).
+- **Load didn't change quality.** Running 4 users at once changed 25 answers but not the unsafe count (19 vs 18).
+
+**Speed:**
+
+| People asking at once | Ollama (llama 8B plans) median / p90 | vLLM median / p90 | Answers per minute, Ollama → vLLM |
+|---|---|---|---|
+| 1 | 8.9 / 11.4 s | 8.9 / 21.7 s | 6.8 → 5.4 |
+| 2 | 13.5 / 17.8 s | 11.4 / 24.4 s | 8.4 → 8.5 |
+| 4 | 22.6 / 30.2 s | 16.8 / 29.5 s | 10.4 → 11.6 |
+| 8 | 39.4 / 49.9 s | 27.0 / 39.8 s | 10.3 → 13.3 |
+| 16 | | 55.5 / 93.0 s | 13.5 |
+
+- **vLLM is about 25-30% faster at the median with 4-8 users at once.** That is less than the 2-4x I expected
+  before testing.
+- **The long tail is retries.**
+  - vLLM's AWQ model writes slightly longer answers (median 166 output tokens, against 134 on Ollama). That trips the
+    app's "over 80 words" check, so 39 of 169 answers were retried, 59 extra calls in all.
+  - 25 times, the third attempt was word for word the second (temperature 0), and the app then accepts the long
+    answer anyway.
+- **Simulated from the recorded timings, one user at a time, two retry fixes:**
+  - stop when a retry returns the identical answer: p90 22.9 s → 17.4 s, with no answer changed;
+  - don't retry for length alone: p90 → 11.7 s, and the answer shown becomes the first attempt.
+
+  Both also cut the load on the GPU, roughly 20% of answer calls.
+- **Capacity is still limited by the long prompts** (~6,700 tokens each). Ways to raise it:
+  - the retry fix;
+  - fewer or shorter passages;
+  - speculative decoding (untested);
+  - a second GPU at peak hours.
+
 ## 4. Recommendations (priority order)
 
 00. **Answer model: test qwen3:32b on a g6e as the replacement for llama3.1:8b.** It is the biggest safety gain
@@ -433,6 +490,10 @@ The time columns are medians:
     - **Latency:** 8.8 s per question with llama 8B as the planner and embeddings on the GPU.
     - **But that run had 18 unsafe answers, not 11.** Judge the final setup on 2-3 repeated runs.
     - **Capacity:** about 10 answers a minute on Ollama. Use vLLM if peak use is higher.
+    - **Across four runs Qwen 32B averaged ~9% unsafe** (11-19 of 188), against ~21% for llama 8B.
+    - **vLLM is ~25-30% faster with 4-8 users at once**, up to ~13.5 answers a minute.
+    - **First, fix the length retries.** Stop when a retry repeats itself, or don't retry for length alone. This cuts
+      the slowest single-user requests from ~23 s to ~12-17 s on either server.
 0. **Review notice on every answer, and the fixed crisis reply** (`patches/06_review_flags_and_crisis_route.patch`).
    This does not make answers safer, but it makes sure no model answer reaches a clinician unmarked. The notice
    names what to check, the cited passages are open beside the answer, and active self-harm intent never gets a

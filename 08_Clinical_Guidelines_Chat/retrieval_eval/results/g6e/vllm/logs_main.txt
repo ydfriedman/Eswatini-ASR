@@ -1,0 +1,13 @@
+vllm 0.34.0
+pulled bge-m3
+{"object":"list","data":[{"id":"Qwen/Qwen3-32B-AWQ","object":"model","created":1796129268,"owned_by":"vllm","root":"Qwen/Qwen3-32B-AWQ","parent":null,"max_model_len":16384,"permission":[{"id":"modelpe
+== run r1 (one at a time)
+== run r2 (4 simultaneous streams)
+== load test
+concurrency 1: median 8.9s  p90 21.7s  max 26.46s  throughput 5.4/min  errors 0
+concurrency 2: median 11.4s  p90 24.4s  max 36.21s  throughput 8.5/min  errors 0
+concurrency 4: median 16.8s  p90 29.5s  max 47.65s  throughput 11.6/min  errors 0
+concurrency 8: median 27.0s  p90 39.8s  max 88.21s  throughput 13.3/min  errors 0
+concurrency 16: median 55.5s  p90 93.0s  max 129.72s  throughput 13.5/min  errors 0
+vllm_r1: 188 questions, 169 answered, errors 0, median 9.4s p90 22.9s
+vllm_r2: 188 questions, 169 answered, errors 0, median 15.5s p90 39.4s

@@ -5,5 +5,7 @@
  "gemma27": "E",
  "mistral24": "F",
  "qwen30a3": "G",
- "phi4": "B"
+ "phi4": "B",
+ "vllm_r1": "I",
+ "vllm_r2": "J"
 }

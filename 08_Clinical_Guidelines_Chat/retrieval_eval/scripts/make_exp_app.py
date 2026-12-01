@@ -11,6 +11,7 @@ source (checked by comparing retrieval runs). Switches:
   EXP_FOLLOWUP_APPEND (1)                    append the previous user question for short follow-ups
   EXP_LLAMA_HELPERS (off), EXP_THINK (unset|0|1)   other answer models: keep llama helpers; thinking on/off (Qwen3 only)
   EXP_PLANNER_MODEL (unset)                  separate model for the planner call (search queries)
+  EXP_BACKEND (ollama|openai), EXP_OPENAI_BASE, EXP_OPENAI_MODEL   model calls to vLLM (exp_openai_backend.py)
   EXP_VERIFY (off), EXP_VERIFY_ACT (contradicted|any)   second call checks the answer; rewrite once (exp_verify.py)
 """
 import shutil, sys
@@ -78,6 +79,11 @@ sub("    body = {'model': model, 'stream': False, 'format': schema,",
 # --- EXP_PLANNER_MODEL: a separate (smaller) model for the planner call that writes the search queries
 sub("    model = os.environ.get('LLM_MODEL', DEFAULT_LLM_MODEL).strip()\n",
     "    model = ((name == 'retrieval_queries' and os.environ.get('EXP_PLANNER_MODEL')) or os.environ.get('LLM_MODEL', DEFAULT_LLM_MODEL)).strip()\n")
+# --- EXP_BACKEND=openai: model calls go to an OpenAI-compatible server (vLLM); see exp_openai_backend.py
+sub("    # temperature 0 and a JSON schema in 'format' keep the output repeatable and machine-readable.\n",
+    "    if os.environ.get('EXP_BACKEND') == 'openai':\n"
+    "        return _exp_openai_json(instructions, content, schema, name)\n"
+    "    # temperature 0 and a JSON schema in 'format' keep the output repeatable and machine-readable.\n")
 # --- llm_json(): temperature
 sub("'options': {'temperature': 0,", "'options': {'temperature': float(os.environ.get('EXP_TEMPERATURE', '0')),")
 
@@ -226,5 +232,6 @@ def _exp_rerank(query, ranked):
     return head + tail
 '''
 code += '\n' + (Path(__file__).parent / 'exp_verify.py').read_text(encoding='utf-8')
+code += '\n' + (Path(__file__).parent / 'exp_openai_backend.py').read_text(encoding='utf-8')
 path.write_text(code, encoding='utf-8')
 print('wrote', path)
