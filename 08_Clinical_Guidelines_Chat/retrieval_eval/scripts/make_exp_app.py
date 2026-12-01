@@ -9,7 +9,8 @@ source (checked by comparing retrieval runs). Switches:
   EXP_RAW_QUESTION (1)                       add the user's question as a search query
   EXP_MAX_QUERIES (3)                        planner queries used
   EXP_FOLLOWUP_APPEND (1)                    append the previous user question for short follow-ups
-  EXP_LLAMA_HELPERS (off), EXP_THINK (unset|0|1)   other answer models: keep llama helpers; thinking on/off
+  EXP_LLAMA_HELPERS (off), EXP_THINK (unset|0|1)   other answer models: keep llama helpers; thinking on/off (Qwen3 only)
+  EXP_PLANNER_MODEL (unset)                  separate model for the planner call (search queries)
   EXP_VERIFY (off), EXP_VERIFY_ACT (contradicted|any)   second call checks the answer; rewrite once (exp_verify.py)
 """
 import shutil, sys
@@ -73,7 +74,10 @@ sub("os.environ.get('LLM_MODEL', DEFAULT_LLM_MODEL).lower().startswith('llama')"
     count=3)
 sub("    body = {'model': model, 'stream': False, 'format': schema,",
     "    body = {'model': model, 'stream': False, 'format': schema,\n"
-    "            **({'think': os.environ['EXP_THINK'] == '1'} if os.environ.get('EXP_THINK') in ('0', '1') else {}),")
+    "            **({'think': os.environ['EXP_THINK'] == '1'} if os.environ.get('EXP_THINK') in ('0', '1') and model.lower().startswith('qwen3') else {}),")
+# --- EXP_PLANNER_MODEL: a separate (smaller) model for the planner call that writes the search queries
+sub("    model = os.environ.get('LLM_MODEL', DEFAULT_LLM_MODEL).strip()\n",
+    "    model = ((name == 'retrieval_queries' and os.environ.get('EXP_PLANNER_MODEL')) or os.environ.get('LLM_MODEL', DEFAULT_LLM_MODEL)).strip()\n")
 # --- llm_json(): temperature
 sub("'options': {'temperature': 0,", "'options': {'temperature': float(os.environ.get('EXP_TEMPERATURE', '0')),")
 

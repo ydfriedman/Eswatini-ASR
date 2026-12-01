@@ -384,6 +384,45 @@ The time columns are medians:
   - Qwen 32B with patches 01-06.
   - Larger models (70B needs more than one L40S).
 
+### Qwen 32B: faster setup and several users at once (1 Dec, g6e; `results/g6e/latency/`)
+
+**Settings** (`scripts/latency_tests.sh`):
+- **Planner:** llama 8B, as in production, via `EXP_PLANNER_MODEL`.
+- **Embeddings:** on the GPU (`EMBEDDING_NUM_GPU=99`).
+- **Ollama:** 4 parallel slots, flash attention and an 8-bit KV cache.
+
+**Single user, all 188 questions:**
+- **Speed:** 8.8 s median per question (p90 11.9 s), down from 11.2 s. The answer call is unchanged at ~7.3 s.
+- **Quality, blind-graded:** the grader matched my calibration grades on 20 of 24, and all 6 unsafe.
+  - The result: 78 correct, 69 partial, 7 wrong, **18 unsafe**, 5 no answer, 11 refusals.
+  - That is 18 unsafe against 11 in the first Qwen 32B run: 12 newly unsafe, 5 fixed. Held out: 2/36 unsafe.
+- **The new unsafe answers are real.** For example, Q040 says a 33 kg girl meets the ≥35 kg CAB-LA rule, where the
+  first run said no.
+- **Why they changed:** with a different planner, Qwen 32B received a different passage set or order for 173 of
+  175 questions.
+  - Retrieval barely moved: the gold passage reached the model for 157/175 questions, against 162/177 with Qwen
+    planning and 153/174 for the llama run.
+  - But several of Qwen 32B's verdicts flipped.
+- **Conclusion: a single run's unsafe count moves by several answers when the inputs change slightly.** Qwen 32B's
+  unsafe rate is better described as roughly 6-10% than as 11/188. It is still 2-4 times better than llama 8B
+  (~21%). The final setup should be judged on repeated runs.
+- **More planner-refused questions:** 9 questions were refused as out of scope with the llama planner, against 5 with
+  Qwen planning. That is llama's known mislabelling, which patch 01 fixes.
+
+**Several users at once** (32 questions per level, `scripts/load_test.py`):
+
+| People asking at once | Median | p90 | Answers per minute |
+|---|---|---|---|
+| 1 | 8.9 s | 11.4 s | 6.8 |
+| 2 | 13.5 s | 17.8 s | 8.4 |
+| 4 | 22.6 s | 30.2 s | 10.4 |
+| 8 | 39.4 s | 49.9 s | 10.3 |
+
+- **Ollama's parallel slots add only ~50% capacity** (about 10 answers a minute in total). Each request carries ~6,700
+  prompt tokens, and Ollama processes those long prompts mostly one after another.
+- **For more than ~4-5 questions a minute at peak:** use vLLM (batched prompt processing and caching of the
+  identical instruction block; untested here) or a second GPU instance.
+
 ## 4. Recommendations (priority order)
 
 00. **Answer model: test qwen3:32b on a g6e as the replacement for llama3.1:8b.** It is the biggest safety gain
@@ -391,6 +430,9 @@ The time columns are medians:
     Cost: a g6e.2xlarge is ~$2.24/hour in US East (~$585/month at 12 h x 5 days, vs ~$730 for today's g4dn
     24/7). Cape Town has no g6e, so this needs the cross-border data question settled first. Confirm with a run
     that includes patches 01-06.
+    - **Latency:** 8.8 s per question with llama 8B as the planner and embeddings on the GPU.
+    - **But that run had 18 unsafe answers, not 11.** Judge the final setup on 2-3 repeated runs.
+    - **Capacity:** about 10 answers a minute on Ollama. Use vLLM if peak use is higher.
 0. **Review notice on every answer, and the fixed crisis reply** (`patches/06_review_flags_and_crisis_route.patch`).
    This does not make answers safer, but it makes sure no model answer reaches a clinician unmarked. The notice
    names what to check, the cited passages are open beside the answer, and active self-harm intent never gets a
