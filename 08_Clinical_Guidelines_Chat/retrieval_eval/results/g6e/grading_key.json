@@ -1,0 +1,9 @@
+{
+ "llama8b": "D",
+ "qwen14": "C",
+ "qwen32": "A",
+ "gemma27": "E",
+ "mistral24": "F",
+ "qwen30a3": "G",
+ "phi4": "B"
+}

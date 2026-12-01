@@ -1,0 +1,6 @@
+Q186 4.3 s answer
+Q187 4.0 s answer
+Q188 3.7 s answer
+188 questions, 169 answered, errors 0
+per question: median 4.2s  p90 6.6s  max 25.8s
+answer calls: median 2.1s  p90 2.8s  (retries included: 207 calls)

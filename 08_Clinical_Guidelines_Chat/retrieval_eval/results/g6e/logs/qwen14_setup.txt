@@ -1,0 +1,8 @@
+Tue Dec  1 05:02:28 UTC 2026
+name, memory.total [MiB], memory.used [MiB], driver_version
+NVIDIA L40S, 46068 MiB, 19040 MiB, 595.112.07
+ollama version is 0.40.19
+NAME             ID              SIZE      PROCESSOR    CONTEXT    RUNNER      UNTIL              
+qwen3:14b        bdbd181c33f2    11 GB     100% GPU     16384      llamacpp    4 minutes from now    
+llama3.1:8b      46e0c10c039e    7.0 GB    100% GPU     16384      llamacpp    4 minutes from now    
+bge-m3:latest    790764642607    1.2 GB    100% CPU     8192       llamacpp    4 minutes from now    

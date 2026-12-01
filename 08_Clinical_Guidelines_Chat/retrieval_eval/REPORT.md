@@ -25,6 +25,10 @@ are held out** and reported separately.
   beside the answer, and gives active suicide or self-harm intent a fixed reply built from the guideline (Q138
   was missed-pill advice). Every one of the 38 unsafe baseline answers now carries specific review reasons or gets
   the fixed reply, and so do most correct answers.
+- **A bigger answer model is the biggest gain found** (1 Dec, on a rented g6e with an L40S GPU, blind-graded):
+  - **qwen3:32b:** 11 unsafe answers of 188 (6%) against llama 8B's 40, and 85 correct against 39. Its answer call
+    takes ~7 s, faster than llama 8B's ~14 s on today's g4dn.
+  - **14-24B models** (mistral-small, phi4, qwen3:14b): 21-23 unsafe.
 - **Reranker:** 156 → 162-163 gold-in-context at the same context size; worthwhile but secondary.
 - **Bottom line:** with llama3.1:8b, about 1 in 5 answers is unsafe whatever the prompt; the targeted code fixes help
   a few questions each, and the reranker improves retrieval, but neither touches the main cause (the 8B model misusing
@@ -327,8 +331,66 @@ for false matches.
   record.
 - A patient-facing version of the crisis reply, in case a patient types into the tool.
 
+### Other answer models on a g6e (L40S GPU), 1 Dec 2026 (`results/g6e/`)
+
+**Setup:**
+- **Hardware:** one rented g6e.2xlarge in US East (NVIDIA L40S, 48 GB GPU memory, 8 vCPUs), with Ollama 0.40.19.
+  Every model ran 100% on the GPU with the app's 16k context. Embeddings stayed on the CPU, as in production.
+- **App:** the unpatched app, so it compares with the baseline (`scripts/make_exp_app.py`).
+  - The prompt additions and clean-up the app normally applies only to llama were kept for every model (`EXP_LLAMA_HELPERS=1`).
+  - Qwen3's thinking mode was off (`EXP_THINK=0`).
+- **Questions and run script:** the same 188 questions, run with `scripts/gpu_run.sh`.
+- **No patient data:** the questions are made up, so running them outside Cape Town raised no data-protection issue.
+
+**Grading:**
+- **The GPU changes llama's wording.** Only 80 of llama 8B's 188 answers came out word for word as on the Mac,
+  so every run was graded fresh.
+- **Blind, by grading agents.** Each run got a random letter, and each grader worked from `grading/RUBRIC.md` and
+  12 of my graded examples.
+- **Calibration:** each grader first graded the same 24 baseline answers I had graded. Each matched my grade on
+  21-23 of the 24 and agreed with all 6 of my unsafe calls.
+- **Cross-check:** the graders gave llama 8B on the g6e 40 unsafe answers, against my 38 for llama on the Mac.
+- **Spot-check:** I checked Qwen 32B's answers on the 18 questions that 3 or more other models answered unsafely,
+  and its grader's calls hold up.
+- **Caveats:**
+  - Each run had a different grader, so small differences between models (a few answers) are within grading noise.
+  - Each model was run once.
+  - The prompt was tuned for llama.
+
+| Model (4-bit) | Correct | Partial | Wrong | Unsafe | No answer | Refusal | Unsafe, held out Q153-188 | s/question | s/answer call |
+|---|---|---|---|---|---|---|---|---|---|
+| **qwen3:32b** | **85** | 73 | 8 | **11 (6%)** | 2 | 9 | **1/36** | 11.2 | 7.0 |
+| mistral-small3.2:24b | 67 | 81 | 6 | 21 | 4 | 9 | 2/36 | 7.2 | 4.5 |
+| phi4:14b | 53 | 91 | 9 | 22 | 3 | 10 | 1/36 | 5.9 | 2.9 |
+| qwen3:14b | 67 | 79 | 5 | 23 | 4 | 10 | 3/36 | 6.2 | 3.2 |
+| qwen3:30b-a3b (MoE) | 69 | 74 | 7 | 29 | 1 | 8 | 2/36 | 3.6 | 1.6 |
+| gemma3:27b | 76 | 63 | 6 | 31 | 1 | 11 | 4/36 | 11.3 | 7.5 |
+| llama3.1:8b | 39 | 79 | 12 | 40 (21%) | 6 | 12 | 6/36 | 4.2 | 2.1 |
+| *llama3.1:8b on the Mac (lead grader)* | *37* | *79* | *21* | *38* | *4* | *9* | *5/36* | | |
+
+The time columns are medians:
+- **s/question:** the whole request (planner, search with CPU embeddings, answer).
+- **s/answer call:** the answer call alone, including any retries. For comparison, llama 8B's answer call on the
+  production g4dn (T4) takes about 14 s.
+
+**What this shows:**
+- **The answer model is the main lever, as the earlier sections suggested.** Qwen 32B gives about a quarter of
+  llama 8B's unsafe answers (11 vs 40) and twice the correct ones (85 vs 39). It holds up on the held-out
+  questions (1 unsafe of 36, against 6 for llama).
+- **The other 14-24B models roughly halve llama's unsafe answers** (21-23).
+- **Qwen 32B on a g6e is still faster than llama 8B on the g4dn today:** a 7 s answer call against ~14 s.
+- **Not tested:**
+  - Qwen 32B with thinking mode on: possibly safer, certainly slower.
+  - Qwen 32B with patches 01-06.
+  - Larger models (70B needs more than one L40S).
+
 ## 4. Recommendations (priority order)
 
+00. **Answer model: test qwen3:32b on a g6e as the replacement for llama3.1:8b.** It is the biggest safety gain
+    measured: 11 unsafe vs 40, held out 1 vs 6 of 36. It is also faster than today (~7 s vs ~14 s answer call).
+    Cost: a g6e.2xlarge is ~$2.24/hour in US East (~$585/month at 12 h x 5 days, vs ~$730 for today's g4dn
+    24/7). Cape Town has no g6e, so this needs the cross-border data question settled first. Confirm with a run
+    that includes patches 01-06.
 0. **Review notice on every answer, and the fixed crisis reply** (`patches/06_review_flags_and_crisis_route.patch`).
    This does not make answers safer, but it makes sure no model answer reaches a clinician unmarked. The notice
    names what to check, the cited passages are open beside the answer, and active self-harm intent never gets a

@@ -9,6 +9,7 @@ source (checked by comparing retrieval runs). Switches:
   EXP_RAW_QUESTION (1)                       add the user's question as a search query
   EXP_MAX_QUERIES (3)                        planner queries used
   EXP_FOLLOWUP_APPEND (1)                    append the previous user question for short follow-ups
+  EXP_LLAMA_HELPERS (off), EXP_THINK (unset|0|1)   other answer models: keep llama helpers; thinking on/off
   EXP_VERIFY (off), EXP_VERIFY_ACT (contradicted|any)   second call checks the answer; rewrite once (exp_verify.py)
 """
 import shutil, sys
@@ -65,6 +66,14 @@ sub("    ranked_items = sorted(fused.values(), key=lambda item: item['score'], r
     "    if os.environ.get('EXP_RERANK_FINAL', '') == '1':\n"
     "        ranked_items = _exp_rerank_final(question, ranked_items)\n")
 
+# --- other answer models: EXP_LLAMA_HELPERS=1 keeps the llama-only prompt additions and clean-up for any model;
+#     EXP_THINK=0 sends "think": false (Qwen3 and other reasoning models), EXP_THINK=1 sends "think": true
+sub("os.environ.get('LLM_MODEL', DEFAULT_LLM_MODEL).lower().startswith('llama')",
+    "(os.environ.get('EXP_LLAMA_HELPERS') == '1' or os.environ.get('LLM_MODEL', DEFAULT_LLM_MODEL).lower().startswith('llama'))",
+    count=3)
+sub("    body = {'model': model, 'stream': False, 'format': schema,",
+    "    body = {'model': model, 'stream': False, 'format': schema,\n"
+    "            **({'think': os.environ['EXP_THINK'] == '1'} if os.environ.get('EXP_THINK') in ('0', '1') else {}),")
 # --- llm_json(): temperature
 sub("'options': {'temperature': 0,", "'options': {'temperature': float(os.environ.get('EXP_TEMPERATURE', '0')),")
 
