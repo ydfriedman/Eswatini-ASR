@@ -11,5 +11,13 @@
  "qwen14_vllm_r1": "K",
  "qwen14_vllm_r2": "L",
  "gptoss20_vllm_r1": "M",
- "gptoss20_vllm_r2": "N"
+ "gptoss20_vllm_r2": "N",
+ "claude_v4_r1": "O",
+ "qwen14_v4_nothink_r1": "P",
+ "qwen14_v4_nothink_r2": "Q",
+ "qwen14_v4_think_r1": "R",
+ "qwen14_v4_think_r2": "S",
+ "claude_v4_r2": "T",
+ "qwen14_v4_thinkans_r1": "U",
+ "qwen14_v4_thinkans_r2": "V"
 }

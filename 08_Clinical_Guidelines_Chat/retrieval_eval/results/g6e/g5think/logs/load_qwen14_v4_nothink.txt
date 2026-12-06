@@ -1,0 +1,1 @@
+concurrency 1: median 5.7s  p90 7.0s  max 7.84s  throughput 11.4/min  errors 0

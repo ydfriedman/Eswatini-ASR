@@ -5,7 +5,7 @@
 #   response_format json_schema = Ollama's "format"; temperature 0, seed, top_p 0.9, repetition_penalty 1.1;
 #   max_tokens = LLM_NUM_PREDICT. Qwen3 thinking is switched off via the chat template (EXP_THINK=0).
 #   EXP_OPENAI_BASE (default http://localhost:8001/v1), EXP_OPENAI_MODEL (default: LLM_MODEL),
-#   EXP_REASONING_EFFORT (gpt-oss: low|medium|high).
+#   EXP_REASONING_EFFORT (gpt-oss: low|medium|high), EXP_PLANNER_THINK (0|1: overrides EXP_THINK for the search planner).
 # Embeddings still go to Ollama (embedding_request is unchanged).
 def _exp_openai_json(instructions, content, schema, name):
     model = (os.environ.get('EXP_OPENAI_MODEL') or os.environ.get('LLM_MODEL', DEFAULT_LLM_MODEL)).strip()
@@ -16,8 +16,11 @@ def _exp_openai_json(instructions, content, schema, name):
             'response_format': {'type': 'json_schema', 'json_schema': {'name': name, 'schema': schema}},
             'temperature': float(os.environ.get('EXP_TEMPERATURE', '0')), 'seed': 2231, 'top_p': 0.9,
             'repetition_penalty': 1.1, 'max_tokens': int(os.environ.get('LLM_NUM_PREDICT', '1200'))}
-    if os.environ.get('EXP_THINK') in ('0', '1') and 'qwen3' in model.lower():
-        body['chat_template_kwargs'] = {'enable_thinking': os.environ['EXP_THINK'] == '1'}
+    think = os.environ.get('EXP_THINK')
+    if name == 'retrieval_queries' and os.environ.get('EXP_PLANNER_THINK') in ('0', '1'):
+        think = os.environ['EXP_PLANNER_THINK']  # e.g. thinking for the answer only: EXP_THINK=1 EXP_PLANNER_THINK=0
+    if think in ('0', '1') and 'qwen3' in model.lower():
+        body['chat_template_kwargs'] = {'enable_thinking': think == '1'}
     if os.environ.get('EXP_REASONING_EFFORT'):
         # Reasoning models whose thinking cannot be switched off (gpt-oss): low / medium / high.
         body['reasoning_effort'] = os.environ['EXP_REASONING_EFFORT']
