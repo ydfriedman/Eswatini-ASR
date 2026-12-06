@@ -7,5 +7,9 @@
  "qwen30a3": "G",
  "phi4": "B",
  "vllm_r1": "I",
- "vllm_r2": "J"
+ "vllm_r2": "J",
+ "qwen14_vllm_r1": "K",
+ "qwen14_vllm_r2": "L",
+ "gptoss20_vllm_r1": "M",
+ "gptoss20_vllm_r2": "N"
 }

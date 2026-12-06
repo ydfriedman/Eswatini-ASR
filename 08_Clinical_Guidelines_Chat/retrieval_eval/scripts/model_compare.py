@@ -38,7 +38,10 @@ print('\nModels (blind grades; held-out Q153-Q188 in brackets)')
 print(f"{'model':10} " + ' '.join(f'{g[:7]:>9}' for g in ORDER) + f" {'s/question':>11} {'s/answer call':>14}")
 for model, L in sorted(key.items(), key=lambda kv: kv[0]):
     grades = load(G / f'grades_{L}.jsonl')
-    run = [json.loads(l) for l in open(R / 'g6e' / f'ans_{model}.jsonl')]
+    found = sorted((R / 'g6e').rglob(f'ans_{model}.jsonl'))  # run files may sit in subfolders (vllm/, latency/)
+    if not found:
+        print(f'{model:10} (answer file missing)'); continue
+    run = [json.loads(l) for l in open(found[0])]
     answered = [r for r in run if r.get('kind') == 'answer']
     per_q = st.median(r['seconds'] for r in answered)
     calls = st.median(c['seconds'] for r in answered for c in r['calls'] if c['name'] == 'guideline_answer')

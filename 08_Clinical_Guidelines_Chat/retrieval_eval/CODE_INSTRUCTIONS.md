@@ -26,8 +26,8 @@ from its description below, keeping its tests.
 
 Apply each patch from the folder that contains `guideline_chat/`, for example:
 `patch -p1 < 01_out_of_scope_backstop.patch`. Expected test counts on the 26 Nov app: 78 before any patch, 82 with
-patch 06 alone, 86 with patches 01, 02, 03, 05 and 06, and 88 when patch 07 is added. Patch 07 changes the
-same retry loop as patch 03, so apply it after 03.
+patch 06 alone, 86 with patches 01, 02, 03, 05 and 06, 88 when patch 07 is added, and 91 with patch 08. Patch 07
+changes the same retry loop as patch 03, so apply it after 03. Patch 08 is independent of the others.
 
 ### 1. Out-of-scope backstop (`01_out_of_scope_backstop.patch`)
 
@@ -180,7 +180,49 @@ slowest 10% of single-user requests take ~23 s instead of ~12-17 s, and it waste
 **Do not** tighten the 80-word limit to save time. Output length is about half the answer call (~21 ms per token
 on vLLM, ~33 ms on Ollama), but a 60-word cap would save only ~0.5-1 s, and it risks dropping MUST facts.
 
-### 7. Optional free setting
+### 7. Vector search in numpy, index kept in memory (`08_numpy_vector_search.patch`)
+
+**Problem:** on every call, `search()` re-reads the whole index from SQLite and scores all ~3,200 vectors in pure
+Python, which takes ~110 ms. A question runs about 4 searches. Python threads cannot run that code in parallel, so
+with several users at once the searches queue and slow each other down:
+- **Measured on the Mac:** 8 searches on 8 threads take 2.3 s.
+- **On the g6e:** answers per minute fell at 8 and 16 users while vLLM sat idle.
+
+**Change:**
+- **`vector_index()`:** reads every row and vector once per version of the index file and keeps them in memory, with
+  a lock and a key of path, modification time and size, as the keyword cache already does.
+- **Scoring:** `search()` scores all vectors with one numpy matrix product.
+- **numpy is optional:** `requirements.txt` gains `numpy>=1.24`. Without numpy, the old pure-Python scoring runs on
+  the cached vectors.
+- **Spurious warnings:** some BLAS builds raise floating-point warnings on a correct product, so the warnings are
+  silenced and the scores are checked to be finite instead (falling back to pure Python if not).
+
+**Result:**
+- **Same output:** identical passages, in the same order, for 2,076 real searches (692 query embeddings × 3 program
+  filters). Scores differ by at most 2e-15.
+- **Speed:** ~6 ms per search; 8 searches on 8 threads take 0.04 s.
+
+**Tests:**
+- the index is read once and re-read after it changes;
+- numpy and pure-Python scoring give the same ranking;
+- a query embedding of the wrong size is still rejected.
+
+There are 91 tests with patches 01-08. The suite also passes with numpy hidden.
+
+**Check after deploying:** `pip install numpy` on the server, then repeat the load test (`scripts/load_test.py` at 8
+and 16 users). Answers per minute should keep rising until the GPU is busy.
+
+### 8. Chunk file without superseded guidance (`../chunks_v4/chunks.jsonl`)
+
+This is not a code change.
+- **Why:** `chunks_v4` is `chunks_v3` with superseded statements removed (2022 HIV rules that the 2024 Amendment or
+  the newer TB, PrEP, STI/hepatitis and NCD guidelines changed). See `../supersession/README.md`.
+- **Deploy:** copy it over `chunks_v3/chunks.jsonl`, or point `CHUNKS_FILE` at it, and restart. `build_index()`
+  re-embeds everything because the fingerprint changes.
+- **Check:** after the rebuild, the index has 3,165 chunks.
+- **Undo:** point back at `chunks_v3`.
+
+### 9. Optional free setting
 
 `RETRIEVAL_EXPANSION_HITS=3` gave the same retrieval coverage with less text. Change it only with the server owner's
 agreement.
