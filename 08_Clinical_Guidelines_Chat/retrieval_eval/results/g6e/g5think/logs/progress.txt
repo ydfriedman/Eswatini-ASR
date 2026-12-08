@@ -1,0 +1,13 @@
+14:12 installing vLLM
+14:13 vllm 0.34.0
+14:14 building the chunks_v4 index
+14:14 index built: 3165
+14:14 == qwen14_v4_thinkans: starting
+14:17 qwen14_v4_thinkans smoke test: 3/3 answered
+14:41 qwen14_v4_thinkans r1 (4 streams) done: 188 questions
+15:04 qwen14_v4_thinkans r2 (4 streams) done: 188 questions
+15:08 qwen14_v4_thinkans load test done
+15:08 == qwen14_v4_nothink: starting
+15:11 qwen14_v4_nothink load test done
+15:11 all done
+15:11 cleanup

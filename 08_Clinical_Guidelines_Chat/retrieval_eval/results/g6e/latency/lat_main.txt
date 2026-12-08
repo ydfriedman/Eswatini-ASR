@@ -1,0 +1,16 @@
+Created symlink '/etc/systemd/system/default.target.wants/ollama.service' → '/etc/systemd/system/ollama.service'.
+pulled bge-m3:latest
+pulled llama3.1:8b
+pulled qwen3:32b
+== test 1: single user, 188 questions
+Q186 9.7 s answer
+Q187 7.7 s answer
+Q188 9.2 s answer
+188 questions, 166 answered, errors 0
+per question: median 8.8s  p90 11.9s  max 39.6s
+answer calls: median 7.3s  p90 9.6s  (retries included: 180 calls)
+== test 2: load test
+concurrency 1: median 8.9s  p90 11.4s  max 19.51s  throughput 6.8/min  errors 0
+concurrency 2: median 13.5s  p90 17.8s  max 33.27s  throughput 8.4/min  errors 0
+concurrency 4: median 22.6s  p90 30.2s  max 45.15s  throughput 10.4/min  errors 0
+concurrency 8: median 39.4s  p90 49.9s  max 169.14s  throughput 10.3/min  errors 0

@@ -1,0 +1,6 @@
+NAME             ID              SIZE      PROCESSOR    CONTEXT    RUNNER      UNTIL               
+qwen3:32b        030ee887880f    29 GB     100% GPU     16384      llamacpp    29 minutes from now    
+bge-m3:latest    790764642607    689 MB    100% GPU     8192       llamacpp    29 minutes from now    
+llama3.1:8b      46e0c10c039e    9.5 GB    100% GPU     16384      llamacpp    29 minutes from now    
+memory.used [MiB], memory.total [MiB]
+39275 MiB, 46068 MiB

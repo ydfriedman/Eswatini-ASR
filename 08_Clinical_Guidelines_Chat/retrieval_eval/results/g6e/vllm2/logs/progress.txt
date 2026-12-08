@@ -1,0 +1,13 @@
+18:11 vllm 0.34.0
+18:11 == qwen14_vllm: starting Qwen/Qwen3-14B-AWQ
+18:14 qwen14_vllm smoke test: 3/3 answered
+18:27 qwen14_vllm run 1 done: 188 questions
+18:33 qwen14_vllm run 2 done: 188 questions
+18:39 qwen14_vllm load test done
+18:40 == gptoss20_vllm: starting openai/gpt-oss-20b
+18:41 gptoss20_vllm smoke test: 3/3 answered
+18:49 gptoss20_vllm run 1 done: 188 questions
+18:53 gptoss20_vllm run 2 done: 188 questions
+18:59 gptoss20_vllm load test done
+18:59 all models done
+18:59 cleanup

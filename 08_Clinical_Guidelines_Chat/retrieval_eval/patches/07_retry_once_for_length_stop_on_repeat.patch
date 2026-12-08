@@ -1,0 +1,97 @@
+diff -ruN a/guideline_chat/app.py b/guideline_chat/app.py
+--- a/guideline_chat/app.py	2026-12-01 21:09:26
++++ b/guideline_chat/app.py	2026-12-01 21:09:26
+@@ -965,6 +965,8 @@
+     # Step 5: generate, then validate. On a bad citation, wrong arithmetic or an over-long answer,
+     # retry (up to 3 attempts) and tell the model exactly what to fix.
+     # Small local models occasionally return malformed citations; retry with the error named.
++    previous_blocks = None  # what the last attempt returned, to stop when a retry repeats it
++    length_retried = False  # the "too long" retry is asked for at most once
+     for attempt in range(3):
+         try:
+             instructions = guideline_rag_system_prompt()
+@@ -981,13 +983,20 @@
+         if os.environ.get('LLM_MODEL', DEFAULT_LLM_MODEL).lower().startswith('llama'):
+             clean_source_attribution(result)
+         blocks = result.get('blocks', [])
++        # At temperature 0 the same request gives the same answer, so a retry that repeats the previous answer
++        # cannot be fixed by asking again: treat it as the final attempt.
++        repeated = previous_blocks is not None and json.dumps(blocks, sort_keys=True) == previous_blocks
++        if repeated and attempt < 2:
++            print('[Answer validation] Retry returned the same answer; treating it as the final attempt.', flush=True)
++        final = attempt == 2 or repeated
++        previous_blocks = json.dumps(blocks, sort_keys=True)
+         if not blocks:
+             message = ('I could not generate a supported answer from the retrieved guideline passages. '
+                        'Please retry, check the source guidance, or ask a clinical lead to verify it.')
+             return {'mode': 'llm', 'kind': 'insufficient_evidence',
+                     'blocks': [{'text': message, 'type': 'evidence_gap', 'citations': []}],
+                     'message': message, 'sources': sources, 'notices': []}
+-        if attempt == 2:
++        if final:
+             # Last attempt: drop claim blocks that still cite nothing, rather than fail the whole answer.
+             cited = [b for b in blocks if not isinstance(b, dict) or b.get('citations')
+                      or b.get('type', 'guideline_claim') != 'guideline_claim']
+@@ -1001,19 +1010,21 @@
+             if result['kind'] == 'answer':
+                 blocks = [b for b in blocks if b.get('type', 'guideline_claim') != 'clarification'] or blocks
+             check_stated_products(blocks)
+-            if attempt < 2 and sum(len(b['text'].split()) for b in blocks) > MAX_ANSWER_WORDS:
++            if not final and not length_retried and sum(len(b['text'].split()) for b in blocks) > MAX_ANSWER_WORDS:
++                # One request to shorten; a still-long second answer is accepted rather than asked for again.
++                length_retried = True
+                 request['previous_answer_error'] = (
+                     'The previous answer was far too long. Answer in at most 3 short blocks and about 80 words, '
+                     'using only the passages that directly answer the question and ignoring unrelated passages.')
+                 continue
+             break
+         except ValueError as exc:
+-            if attempt == 2 and isinstance(exc, SourceTalkError):
++            if final and isinstance(exc, SourceTalkError):
+                 print(
+                     f'[Answer validation] Allowing final-attempt answer after source-talk warning: {exc}',
+                     flush=True)
+                 break
+-            if attempt == 2:
++            if final:
+                 raise RuntimeError(str(exc)) from None
+             request['previous_answer_error'] = (
+                 f'{exc} Fix this. Citations must be integers from valid_citation_ids only.')
+diff -ruN a/guideline_chat/test_app.py b/guideline_chat/test_app.py
+--- a/guideline_chat/test_app.py	2026-12-01 21:09:26
++++ b/guideline_chat/test_app.py	2026-12-01 21:09:26
+@@ -533,6 +533,34 @@
+         self.assertEqual(result['blocks'][0]['text'], 'Short answer')
+         self.assertIn('too long', model.call_args_list[-1].args[1]['previous_answer_error'])
+ 
++    def test_length_retry_is_asked_for_only_once(self):
++        source = app.search('follow-up', 'PrEP')[0]
++        long_a = 'alpha ' * (app.MAX_ANSWER_WORDS + 20)
++        long_b = 'beta ' * (app.MAX_ANSWER_WORDS + 10)
++        outputs = [{'route': 'answer', 'clarifying_question': '', 'queries': ['PrEP follow up']},
++                   {'kind': 'answer', 'blocks': [{'text': long_a, 'citations': [1]}]},
++                   {'kind': 'answer', 'blocks': [{'text': long_b, 'citations': [1]}]},
++                   {'kind': 'answer', 'blocks': [{'text': 'Short answer', 'citations': [1]}]}]
++        with patch.object(app, 'llm_json', side_effect=outputs) as model, patch.object(
++                app, 'search', return_value=[source]):
++            result = app.ai_answer('How often is PrEP follow-up needed for adults?', [], 'PrEP', False)
++        self.assertEqual(model.call_count, 3)  # planner + answer + one shortening retry
++        self.assertEqual(result['blocks'][0]['text'].lower().split(), long_b.split())  # the second, still-long answer
++
++    def test_retry_that_repeats_the_answer_is_treated_as_final(self):
++        source = {'chunk_id': 'c1', 'document': app.DOCS[5], 'page': 1, 'text': 'Step up to low-dose ICS-LABA.',
++                  'heading_path': 'Asthma', 'score': 0.8}
++        uncited = {'kind': 'answer', 'calculations': [], 'blocks': [
++            {'text': 'Step up to low-dose ICS-LABA.', 'type': 'guideline_claim', 'citations': [1]},
++            {'text': 'Review in 2-3 months.', 'type': 'guideline_claim', 'citations': []}]}
++        outputs = [{'route': 'answer', 'clarifying_question': '', 'queries': ['asthma step up']}, uncited, uncited,
++                   {'kind': 'answer', 'blocks': [{'text': 'Should not be reached.', 'citations': [1]}]}]
++        with patch.object(app, 'llm_json', side_effect=outputs) as model, patch.object(
++                app, 'search', return_value=[source]):
++            result = app.ai_answer('Asthma child on low-dose ICS still symptomatic, next step?', [], 'All programs', False)
++        self.assertEqual(model.call_count, 3)  # planner + answer + one retry that came back identical
++        self.assertEqual([b['text'] for b in result['blocks']], ['Step up to low-dose ICS-LABA.'])
++
+     def test_clarify_route_is_not_repeated_after_the_user_replies(self):
+         source = app.search('follow-up', 'PrEP')[0]
+         history = [{'role': 'user', 'content': 'How long is PrEP follow-up?'},

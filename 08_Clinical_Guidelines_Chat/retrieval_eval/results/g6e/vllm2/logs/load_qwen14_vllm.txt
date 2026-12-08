@@ -1,0 +1,5 @@
+concurrency 1: median 4.2s  p90 5.1s  max 5.72s  throughput 14.8/min  errors 0
+concurrency 2: median 3.8s  p90 4.5s  max 6.48s  throughput 32.1/min  errors 0
+concurrency 4: median 4.9s  p90 6.8s  max 7.42s  throughput 47.6/min  errors 0
+concurrency 8: median 12.0s  p90 23.1s  max 24.75s  throughput 33.2/min  errors 0
+concurrency 16: median 30.9s  p90 51.7s  max 52.64s  throughput 23.2/min  errors 0

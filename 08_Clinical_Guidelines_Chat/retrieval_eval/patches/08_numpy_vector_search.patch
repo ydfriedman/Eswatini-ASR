@@ -1,0 +1,179 @@
+diff -ruN a/guideline_chat/app.py b/guideline_chat/app.py
+--- a/guideline_chat/app.py	2026-12-06 07:25:12
++++ b/guideline_chat/app.py	2026-12-06 07:25:12
+@@ -28,6 +28,10 @@
+ import urllib.error
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ from pathlib import Path
++try:
++    import numpy as _np  # optional: fast vector search with several users at once (see vector_index)
++except ImportError:  # the app still works without it, more slowly under load
++    _np = None
+ 
+ ROOT = Path(__file__).resolve().parent
+ DOCUMENTS = ROOT.parent / 'documents'
+@@ -1263,6 +1267,55 @@
+             return []
+     return [row[0] for row in rows]
+ 
++_vector_lock = threading.Lock()
++_vector_cache = {}
++
++
++def vector_index():
++    """Every chunk row and its embedding, read once per version of the index file and kept in memory.
++
++    search() used to re-read the whole index and score all ~3,200 vectors in pure Python on every call. With
++    several users at once those calls queued on Python's interpreter lock, so answers slowed down while the GPU
++    sat idle. With numpy, one matrix product scores every vector in about a millisecond (and releases the lock
++    while it runs); without numpy, the old pure-Python scoring runs on the cached vectors. Rankings are the same
++    either way. The cache is refreshed when the index file changes (rebuilt by build_index()).
++    """
++    stat = os.stat(INDEX)
++    key = (str(INDEX), stat.st_mtime_ns, stat.st_size)
++    with _vector_lock:
++        cached = _vector_cache.get('entry')
++        if cached and cached['key'] == key:
++            return cached
++        db = sqlite3.connect(INDEX)
++        try:
++            # rowid order: the order search() has always ranked ties in.
++            rows = db.execute(
++                'SELECT chunk_id,doc_id,title,heading_path,section_id,parent_section_id,prev_chunk_id,next_chunk_id,'
++                'page_start,page_end,approx_tokens,document_order,type,text,caption,mermaid,version,vector '
++                'FROM chunks ORDER BY rowid').fetchall()
++            table_ids = dict(db.execute('SELECT chunk_id,table_id FROM chunks WHERE table_id != \'\'').fetchall())
++        finally:
++            db.close()
++        vectors = []
++        for row in rows:
++            vector = array('f')
++            vector.frombytes(row[17])
++            vectors.append(vector)
++        dimensions = {len(vector) for vector in vectors}
++        if len(dimensions) > 1:
++            raise RuntimeError('The embedding index holds vectors of different sizes. Rebuild the index.')
++        matrix = _np.array(vectors, dtype=_np.float64) if _np is not None and vectors else None
++        cached = _vector_cache['entry'] = {
++            'key': key,
++            'rows': [row[:17] + (None,) for row in rows],  # the vector bytes live in 'vectors' / 'matrix'
++            'vectors': vectors,  # pure-Python scoring: without numpy, or if a matrix product is ever not finite
++            'matrix': matrix,
++            'dimension': dimensions.pop() if dimensions else 0,
++            'table_ids': table_ids,
++        }
++        return cached
++
++
+ def search(question, program='All programs', include_drafts=False, doc_ids=None):
+     """Retrieve relevant chunks, optionally expanding top hits to their surrounding sections."""
+     if not question.strip():
+@@ -1279,25 +1332,25 @@
+         return []
+     # 2) Rank every allowed chunk by cosine similarity to the question embedding.
+     query_vector = embedding_request([question[:2000]])[0]
+-    db = sqlite3.connect(INDEX)
+-    try:
+-        rows = db.execute(
+-            'SELECT chunk_id,doc_id,title,heading_path,section_id,parent_section_id,prev_chunk_id,next_chunk_id,'
+-            'page_start,page_end,approx_tokens,document_order,type,text,caption,mermaid,version,vector '
+-            'FROM chunks WHERE doc_id IN (' +
+-            ','.join('?' for _ in allowed) + ')',
+-            allowed).fetchall()
+-        table_ids = dict(db.execute('SELECT chunk_id,table_id FROM chunks WHERE table_id != \'\'').fetchall())
+-    finally:
+-        db.close()
+-    ranked = []
+-    for row in rows:
+-        vector = array('f')
+-        vector.frombytes(row[17])
+-        if len(vector) != len(query_vector):
+-            raise RuntimeError('The embedding index does not match the configured embedding model. Rebuild the index.')
+-        ranked.append((sum(a * b for a, b in zip(query_vector, vector)), row))
++    index = vector_index()
++    allowed_set = set(allowed)
++    positions = [i for i, row in enumerate(index['rows']) if row[1] in allowed_set]
++    if positions and index['dimension'] != len(query_vector):
++        raise RuntimeError('The embedding index does not match the configured embedding model. Rebuild the index.')
++    scores = None
++    if index['matrix'] is not None:
++        # Some BLAS builds (numpy 2 with Apple Accelerate) raise spurious floating-point warnings on a correct
++        # product, so the warnings are silenced and the result is checked instead.
++        with _np.errstate(all='ignore'):
++            all_scores = index['matrix'] @ _np.asarray(query_vector, dtype=_np.float64)
++        if _np.isfinite(all_scores).all():
++            scores = [float(all_scores[i]) for i in positions]
++    if scores is None:
++        vectors = index['vectors']
++        scores = [sum(a * b for a, b in zip(query_vector, vectors[i])) for i in positions]
++    ranked = [(score, index['rows'][i]) for score, i in zip(scores, positions)]
+     ranked.sort(key=lambda item: item[0], reverse=True)
++    table_ids = index['table_ids']
+     # 3) Hybrid mode: fuse the embedding rank with the BM25 keyword rank (reciprocal rank fusion).
+     if retrieval_mode() == 'hybrid':
+         fused = {row[0]: 1 / (60 + position) for position, (_, row) in enumerate(ranked, 1)}
+diff -ruN a/guideline_chat/requirements.txt b/guideline_chat/requirements.txt
+--- a/guideline_chat/requirements.txt	2026-12-06 07:25:12
++++ b/guideline_chat/requirements.txt	2026-12-06 07:25:12
+@@ -1 +1,2 @@
+ pypdf>=6.0,<7
++numpy>=1.24  # fast vector search with several users at once; the app falls back to pure Python without it
+diff -ruN a/guideline_chat/test_app.py b/guideline_chat/test_app.py
+--- a/guideline_chat/test_app.py	2026-12-06 07:25:12
++++ b/guideline_chat/test_app.py	2026-12-06 07:25:12
+@@ -164,6 +164,55 @@
+             [source['chunk_id'] for source in sources],
+             ['prep-2025-001', 'prep-2025-003', 'prep-2025-004'])
+ 
++    def test_search_reads_the_index_once_and_rereads_it_when_it_changes(self):
++        real_connect = sqlite3.connect
++        index_reads = []
++        def counting_connect(path, *args, **kwargs):
++            if str(path) == str(self.index_path):
++                index_reads.append(path)
++            return real_connect(path, *args, **kwargs)
++        with patch.dict(app.os.environ, {'RETRIEVAL_MODE': 'semantic', 'RETRIEVAL_EXPANSION': 'false'}), \
++                patch.object(app.sqlite3, 'connect', side_effect=counting_connect):
++            first = app.search('eligibility', 'PrEP')
++            app.search('eligibility', 'PrEP')
++            self.assertEqual(len(index_reads), 1)
++            self.assertEqual(first[0]['chunk_id'], 'prep-2025-001')
++            # A rebuilt index (new contents, new modification time) is picked up on the next search.
++            db = real_connect(self.index_path)
++            db.execute("UPDATE chunks SET vector=? WHERE chunk_id='prep-2025-001'", (array('f', [-1.0, 0.0]).tobytes(),))
++            db.commit()
++            db.close()
++            stat = os.stat(self.index_path)
++            os.utime(self.index_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
++            second = app.search('eligibility', 'PrEP')
++        self.assertEqual(len(index_reads), 2)
++        self.assertEqual(second[0]['chunk_id'], 'prep-2025-002')
++
++    def test_numpy_and_pure_python_scoring_give_the_same_ranking(self):
++        db = sqlite3.connect(self.index_path)
++        for n, vector in enumerate([[0.6, 0.8], [0.8, 0.6], [0.28, 0.96], [0.96, 0.28]], 3):
++            self.insert_chunk(db, 'prep-2025', f'prep-2025-10{n}', 30 + n, vector,
++                              title='PrEP guide', heading=f'PrEP > part {n}')
++        db.commit()
++        db.close()
++        query = [array('f', [0.7, 0.71])]
++        results = []
++        for numpy_module in (app._np, None):
++            app._vector_cache.clear()
++            with patch.object(app, '_np', numpy_module), \
++                    patch.object(app, 'embedding_request', return_value=query), \
++                    patch.dict(app.os.environ, {'RETRIEVAL_MODE': 'semantic', 'RETRIEVAL_EXPANSION': 'false',
++                                                'RETRIEVAL_TOP_K': '6'}):
++                results.append([(s['chunk_id'], round(s['score'], 12)) for s in app.search('part', 'PrEP')])
++        app._vector_cache.clear()
++        self.assertEqual(results[0], results[1])
++        self.assertTrue(all(isinstance(score, float) for _, score in results[0]))
++
++    def test_search_rejects_a_query_embedding_of_the_wrong_size(self):
++        with patch.object(app, 'embedding_request', return_value=[array('f', [1.0, 0.0, 0.0])]):
++            with self.assertRaisesRegex(RuntimeError, 'does not match the configured embedding model'):
++                app.search('follow-up', 'PrEP')
++
+     def test_hybrid_keyword_match_outranks_equal_vector_scores(self):
+         db = sqlite3.connect(self.index_path)
+         db.execute("UPDATE chunks SET text='dolutegravir dosing' WHERE chunk_id='prep-2025-002'")
