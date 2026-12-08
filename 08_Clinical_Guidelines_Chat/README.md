@@ -9,10 +9,13 @@ holds the chunked guideline text, the benchmark, the reviews and the notes on im
 
 | Path | What it is |
 |---|---|
+| `ADDING_GUIDELINES.docx` | Guide to adding a new guideline document: the stages (parse, check, validate, correct, guideline errors, supersession, integrate), prompts for Claude, and the review steps for people. |
 | `NEXT_STEPS.md` | Checklist: changes to apply, test questions, longer-term work. |
 | `APP_REVIEW_NOTES.md` | App review: settings, bugs, test results on llama3.1:8b and qwen2.5:14b, model swapping fix, roadmap. |
 | `app_review/` | Draft system prompt (v2), suggested `app.py` / `.env` changes with code, note for a colleague. |
-| `chunks_v3/` | **The chunk set to index** (`chunks.jsonl`). README describes fields and the quality sweep. |
+| `chunks_v4/` | **The chunk set to index** (`chunks.jsonl`): `chunks_v3` with superseded guidance removed (see `supersession/`). |
+| `supersession/` | Precedence rules and the reviewed decisions that remove superseded guidance; builds `chunks_v4`. |
+| `chunks_v3/` | The set after table re-extraction and the quality sweep; input to `chunks_v4`. README describes fields and the quality sweep. |
 | `chunks_v2/` | Earlier cleaned set; superseded for indexing but needed to rebuild `chunks_v3`. |
 | `table_reextract/` | Pipeline that re-extracted every table, box and flowchart from the PDF page images and builds `chunks_v3`; per-guideline review pages. |
 | `chunk_validation/` | 50-item validation sample of `chunks_v3` with review notes. |
